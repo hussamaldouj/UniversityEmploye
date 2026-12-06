@@ -1,0 +1,188 @@
+if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r||0,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath()};
+const $=id=>document.getElementById(id);const DBKEY='employee_id_mobile_v1';let students=load(),photoData='',photoImg=null,deferredPrompt=null;const frontImg=new Image(),backImg=new Image();const stampImg=new Image();stampImg.src='assets/stamp.png';stampImg.onload=()=>drawCards();frontImg.src='assets/front_template.png';backImg.src='assets/back_template.png';
+function load(){try{return JSON.parse(localStorage.getItem(DBKEY)||'[]')}catch{return []}}const IDB={db:null,open(){return new Promise((ok,no)=>{if(this.db)return ok(this.db);if(!window.indexedDB)return no(new Error('no idb'));const r=indexedDB.open('employee_id_mobile',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>{this.db=r.result;ok(r.result)};r.onerror=()=>no(r.error)})},
+async get(k){const db=await this.open();return new Promise((ok,no)=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})},
+async set(k,v){const db=await this.open();return new Promise((ok,no)=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)})}};
+function persist(){IDB.set('students',students).catch(()=>{try{localStorage.setItem(DBKEY,JSON.stringify(students))}catch{toast('تعذر الحفظ: المساحة ممتلئة. نزّل نسخة احتياطية.')}});renderList();stats()}
+(async()=>{try{let d=await IDB.get('students');if(!Array.isArray(d)||!d.length){const old=load();if(old.length){d=old;await IDB.set('students',d)}}if(Array.isArray(d)){students=d;renderList();stats()}}catch{}})();
+function toast(s){$('toast').textContent=s;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2300)}
+function stats(){$('total').textContent=students.length;$('ready').textContent=students.filter(x=>x.name&&x.emp_no).length}
+function tab(name){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===name));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===name))}
+document.querySelectorAll('.tab').forEach(x=>x.onclick=()=>tab(x.dataset.tab));
+function renderList(){const q=$('search').value.trim().toLowerCase(),list=$('studentList');list.innerHTML='';let rows=students.filter(s=>[s.name,s.emp_no,s.job,s.dept].join(' ').toLowerCase().includes(q));$('empty').style.display=rows.length?'none':'block';rows.forEach(s=>{let el=document.createElement('div');el.className='student';let info=document.createElement('div');let b=document.createElement('b');b.textContent=s.name;let sm=document.createElement('small');sm.textContent=`${s.emp_no} · ${s.job||'—'} · ${s.dept||'—'}`;info.append(b,sm);let actions=document.createElement('div');actions.className='mini';let edit=document.createElement('button');edit.textContent='فتح';edit.onclick=()=>editStudent(s.id);let del=document.createElement('button');del.textContent='حذف';del.className='outline';del.onclick=()=>{if(confirm('حذف سجل الموظف؟')){students=students.filter(x=>x.id!==s.id);persist();toast('تم حذف الطالب')}};actions.append(edit,del);el.append(info,actions);list.append(el)});stats()}
+$('search').oninput=renderList;
+function formData(){return {id:$('recordId').value||crypto.randomUUID(),emp_no:$('eno').value.trim(),name:$('name').value.trim(),job:$('job').value.trim(),dept:$('dept').value.trim(),photo:photoData,photoZoom:(+$('pZoom').value||100)/100,photoX:(+$('pX').value)/100,photoY:(+$('pY').value)/100}}
+function setPhoto(data){photoData=data||'';photoImg=null;if(photoData){photoImg=new Image();photoImg.onload=drawCards;photoImg.src=photoData}}
+function resetAdjust(z=100,x=50,y=30){$('pZoom').value=z;$('pX').value=x;$('pY').value=y}
+function clearForm(){ $('studentForm').reset();$('recordId').value='';setPhoto('');resetAdjust();drawCards() }
+$('newBtn').onclick=()=>{clearForm();tab('card')};$('clearBtn').onclick=clearForm;
+async function prepPhoto(file){
+  // تصحيح اتجاه الصورة (EXIF) وتصغيرها لتناسب التخزين المحلي
+  let src;
+  try{src=await createImageBitmap(file,{imageOrientation:'from-image'})}
+  catch{src=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=URL.createObjectURL(file)})}
+  const w=src.width||src.naturalWidth,h=src.height||src.naturalHeight,k=Math.min(1,800/Math.max(w,h));
+  const c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(src,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',.88);
+}
+async function usePhotoFile(f){if(!f)return;try{setPhoto(await prepPhoto(f));resetAdjust();drawCards()}catch{toast('تعذر قراءة الصورة')}}
+$('photo').onchange=e=>usePhotoFile(e.target.files[0]);
+$('photoCapture').onchange=e=>{usePhotoFile(e.target.files[0]);e.target.value=''};
+// الكاميرا: معاينة حية بإطار 3:4 مطابق لإطار الصورة في البطاقة
+let camStream=null,camFacing='user';
+function stopCam(){if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}}
+function closeCam(){stopCam();$('camModal').hidden=true}
+async function startCam(){
+  stopCam();
+  try{
+    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:camFacing,width:{ideal:1920},height:{ideal:1440}},audio:false});
+    const v=$('camVideo');v.srcObject=camStream;await v.play();v.style.transform=camFacing==='user'?'scaleX(-1)':'none';
+  }catch(err){closeCam();toast(err&&err.name==='NotAllowedError'?'لم يُسمح باستخدام الكاميرا. فعّل الإذن من إعدادات المتصفح':'تعذر فتح الكاميرا')}
+}
+$('camBtn').onclick=()=>{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('photoCapture').click();return}
+  $('camModal').hidden=false;startCam();
+};
+$('camSwitch').onclick=()=>{camFacing=camFacing==='user'?'environment':'user';startCam()};
+$('camCancel').onclick=closeCam;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('camModal').hidden)closeCam()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!$('camModal').hidden)closeCam()});
+$('camShot').onclick=async()=>{
+  const v=$('camVideo');if(!v.videoWidth)return;
+  const vw=v.videoWidth,vh=v.videoHeight,r=3/4;let cw,ch;if(vw/vh>r){ch=vh;cw=vh*r}else{cw=vw;ch=vw/r}
+  const c=document.createElement('canvas');c.width=Math.round(cw);c.height=Math.round(ch);
+  c.getContext('2d').drawImage(v,(vw-cw)/2,(vh-ch)/2,cw,ch,0,0,c.width,c.height);   // الالتقاط غير معكوس حتى مع الكاميرا الأمامية
+  const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.92));closeCam();await usePhotoFile(blob);
+};
+['pZoom','pX','pY'].forEach(id=>$(id).oninput=drawCards);
+$('studentForm').onsubmit=e=>{e.preventDefault();let s=formData();if(!s.emp_no||!s.name)return;let idx=students.findIndex(x=>x.id===s.id||x.emp_no===s.emp_no);if(idx>=0){s.id=students[idx].id;students[idx]=s}else students.push(s);$('recordId').value=s.id;persist();drawCards();toast('تم حفظ بيانات الموظف')};
+function editStudent(id){let s=students.find(x=>x.id===id);if(!s)return;$('recordId').value=s.id;$('eno').value=s.emp_no;$('name').value=s.name;$('job').value=s.job||'';$('dept').value=s.dept||'';setPhoto(s.photo||'');resetAdjust(Math.round((s.photoZoom||1)*100),Math.round((s.photoX??.5)*100),Math.round((s.photoY??.3)*100));$('photo').value='';drawCards();tab('card')}
+function drawCover(ctx,img,x,y,w,h,r=0,zoom=1,px=.5,py=.3){
+  if(!img||!img.naturalWidth)return;
+  const iw=img.naturalWidth,ih=img.naturalHeight;
+  ctx.save();ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.clip();
+  ctx.fillStyle='#fff';ctx.fillRect(x,y,w,h);
+  const scale=Math.max(w/iw,h/ih)*zoom,sw=w/scale,sh=h/scale;
+  const sx=(iw-sw)*px,sy=(ih-sh)*py;
+  ctx.drawImage(img,sx,sy,sw,sh,x,y,w,h);ctx.restore();
+}
+function drawCards(){renderCard(formData(),photoImg,$('frontCanvas'),$('backCanvas'))}
+function renderCard(s,photoImg,fc,bc){
+  if(!frontImg.complete||!backImg.complete||!frontImg.naturalWidth||!backImg.naturalWidth)return;
+  const f=fc.getContext('2d'),b=bc.getContext('2d'),G='#0d4b3e';
+  f.clearRect(0,0,fc.width,fc.height);b.clearRect(0,0,bc.width,bc.height);
+  f.drawImage(frontImg,0,0,fc.width,fc.height);b.drawImage(backImg,0,0,bc.width,bc.height);
+  // الوجه الأمامي: الاسم، الوظيفة، الجهة (محاذاة لليمين داخل الحقول)
+  f.fillStyle=G;f.textBaseline='middle';f.textAlign='right';f.direction='rtl';
+  fitText(f,s.name,950,305,300);fitText(f,s.job,949,426,355);fitText(f,s.dept,955,550,300);
+  // صورة الموظف تملأ داخل الإطار (42..277 × 157..469) ثم الختم فوقها كما في التصميم
+  if(photoImg&&photoImg.complete&&photoImg.naturalWidth)drawCover(f,photoImg,42,157,235,312,18,s.photoZoom,s.photoX,s.photoY);
+  if(stampImg.complete&&stampImg.naturalWidth)f.drawImage(stampImg,87,375);
+  // الوجه الخلفي: رقم الموظف أسفل اليسار
+  b.fillStyle=G;b.textAlign='left';b.textBaseline='alphabetic';b.direction='ltr';
+  let size=52;b.font=`bold ${size}px Arial`;while(b.measureText(s.emp_no||'').width>620&&size>20){size--;b.font=`bold ${size}px Arial`}
+  b.fillText(s.emp_no||'',57,603);
+}
+function fitText(ctx,text,x,y,max){if(!text)return;let size=31;ctx.font=`bold ${size}px Arabic`;while(ctx.measureText(text).width>max&&size>16){size--;ctx.font=`bold ${size}px Arabic`}ctx.fillText(text,x,y)}
+function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+[frontImg,backImg].forEach(i=>i.onload=drawCards);['eno','name','job','dept'].forEach(id=>$(id).oninput=drawCards);
+// CR80 القياسي: 85.6 × 54 مم (مقاس بطاقة Entrust Sigma DSE). القوالب أطول قليلاً (نسبة 1.537 مقابل 1.585)
+// لذلك يُقصّ هامش علوي وسفلي متساوٍ من القالب دون أي تمديد، فتبقى الأبعاد والصورة والـ QR بنسبتها الحقيقية.
+const CARD_MM={w:85.6,h:54};
+const CALKEY='employee_id_print_calibration_v1',CAL_DEFAULT={x:3.2,y:0,s:100,r:true};
+function loadCal(){try{return Object.assign({},CAL_DEFAULT,JSON.parse(localStorage.getItem(CALKEY)||'{}'))}catch{return {...CAL_DEFAULT}}}
+function readCal(){const n=(id,d)=>{const v=parseFloat($(id).value);return isFinite(v)?v:d};return {x:n('calX',CAL_DEFAULT.x),y:n('calY',CAL_DEFAULT.y),s:n('calS',100),r:$('calRot').checked}}
+function showCal(c){$('calX').value=c.x;$('calY').value=c.y;$('calS').value=c.s;$('calRot').checked=!!c.r}
+function saveCal(){try{localStorage.setItem(CALKEY,JSON.stringify(readCal()))}catch{}}
+showCal(loadCal());['calX','calY','calS'].forEach(id=>$(id).oninput=saveCal);$('calRot').onchange=saveCal;
+$('calReset').onclick=()=>{showCal(CAL_DEFAULT);saveCal();toast('أُعيدت المعايرة للقيم الافتراضية')};
+function exactFace(src,isBack,fmt){
+  // قص/تعبئة إلى نسبة CR80 بالضبط مع إزاحة (مم) وتحجيم من المعايرة؛ الفراغ الناتج أبيض مثل خلفية القالب
+  const c0=readCal(),ratio=CARD_MM.w/CARD_MM.h,w=src.width,h=Math.round(w/ratio),pxmm=w/CARD_MM.w;
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);
+  x.save();x.translate(w/2+c0.x*pxmm,h/2+c0.y*pxmm);if(isBack&&c0.r)x.rotate(Math.PI);x.scale(c0.s/100,c0.s/100);x.drawImage(src,-src.width/2,-src.height/2);x.restore();
+  return fmt==='jpeg'?c.toDataURL('image/jpeg',.95):c.toDataURL('image/png');
+}
+const isMobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform));
+const b64bytes=u=>{const b=atob(u.split(',')[1]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};
+function facePages(fc,bc){return [[fc,false],[bc,true]].map(([cv,isBack])=>{const u=exactFace(cv,isBack,'jpeg'),im=b64bytes(u);
+  const w=cv.width,h=Math.round(w/(CARD_MM.w/CARD_MM.h));return {jpeg:im,w,h}})}
+async function deliverPdf(blob,name,share){
+  const file=new File([blob],name,{type:'application/pdf'});
+  if(share&&navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return}catch(e){if(e&&e.name==='AbortError')return}}
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function currentCardReady(){
+  let s=formData();if(!s.emp_no||!s.name){toast('أدخل رقم الموظف والاسم أولاً');return null}
+  if(photoImg&&!photoImg.complete)await new Promise(r=>{photoImg.onload=r;photoImg.onerror=r});
+  drawCards();return s;
+}
+async function exportCurrentPdf(share){
+  const s=await currentCardReady();if(!s)return;
+  const blob=buildPdfBlob(facePages($('frontCanvas'),$('backCanvas')),CARD_MM.w,CARD_MM.h);
+  await deliverPdf(blob,`ID_${s.emp_no}.pdf`,share);toast('تم تجهيز ملف PDF');
+}
+$('pdfBtn').onclick=()=>exportCurrentPdf(false);
+$('pdfShareBtn').onclick=()=>exportCurrentPdf(true);
+if(!(navigator.canShare&&isMobile))$('pdfShareBtn').hidden=true;
+$('printBtn').onclick=async()=>{
+  // الطباعة المباشرة غير مدعومة في معظم متصفحات/تطبيقات الهاتف، لذا يُصدَّر PDF بدلاً منها هناك
+  if(isMobile){toast('الطباعة المباشرة غير متاحة على الهاتف، سيُجهَّز ملف PDF');return exportCurrentPdf(true)}
+  const s=await currentCardReady();if(!s)return;
+  const area=$('printArea');area.innerHTML='';
+  for(const id of ['frontCanvas','backCanvas']){
+    const im=new Image();im.className='print-face';im.style.width=CARD_MM.w+'mm';im.style.height=CARD_MM.h+'mm';
+    im.src=exactFace($(id),id==='backCanvas');try{await im.decode()}catch{}area.append(im);
+  }
+  try{window.print()}catch{toast('تعذرت الطباعة، استخدم تصدير PDF');}
+};
+// تصدير PDF لكل الطلاب (حتى 100 طالب في الملف الواحد لتفادي امتلاء الذاكرة)
+$('pdfAllBtn').onclick=async()=>{
+  const st=$('pdfStatus');if(!students.length){st.textContent='لا يوجد طلاب للتصدير';return}
+  const tf=document.createElement('canvas'),tb=document.createElement('canvas');tf.width=1011;tf.height=638;tb.width=1011;tb.height=638;
+  const CH=100,total=students.length,files=Math.ceil(total/CH);
+  try{
+    for(let k=0;k<files;k++){
+      const pages=[],slice=students.slice(k*CH,(k+1)*CH);
+      for(let i=0;i<slice.length;i++){
+        const s=slice[i];let ph=null;
+        if(s.photo){ph=new Image();await new Promise(r=>{ph.onload=r;ph.onerror=r;ph.src=s.photo})}
+        renderCard(s,ph,tf,tb);pages.push(...facePages(tf,tb));
+        if(i%3===0){st.textContent=`جارٍ التجهيز ${k*CH+i+1} / ${total}…`;await new Promise(r=>setTimeout(r))}
+      }
+      const blob=buildPdfBlob(pages,CARD_MM.w,CARD_MM.h);
+      await deliverPdf(blob,files>1?`ID_Cards_${k+1}_of_${files}.pdf`:'ID_Cards_all.pdf',isMobile);
+      if(k<files-1)await new Promise(r=>setTimeout(r,800));
+    }
+    st.textContent=`تم تصدير ${total} بطاقة (${files} ملف). الترتيب: أمامي ثم خلفي لكل موظف.`;
+  }catch(err){st.textContent='تعذر التصدير: '+((err&&err.message)||'خطأ غير معروف')}
+};
+window.addEventListener('afterprint',()=>{$('printArea').innerHTML=''});
+$('exportBtn').onclick=()=>download('employees_backup.json',JSON.stringify(students,null,2),'application/json');$('sampleBtn').onclick=()=>download('employees_template.csv','emp_no,name,job,dept\n1001,علي محمود البيطار,مدير العلاقات العامة,مديرية العلاقات العامة\n','text/csv;charset=utf-8');
+function download(name,data,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();URL.revokeObjectURL(a.href)}
+$('jsonFile').onchange=e=>{let file=e.target.files[0];if(!file)return;let r=new FileReader();r.onload=()=>{try{let arr=JSON.parse(r.result);if(!Array.isArray(arr))throw 0;students=arr;persist();toast('تمت استعادة النسخة الاحتياطية')}catch{toast('ملف النسخة الاحتياطية غير صالح')}};r.readAsText(file);e.target.value=''};
+$('csvFile').onchange=e=>{let file=e.target.files[0];if(!file)return;let r=new FileReader();r.onload=()=>{let lines=r.result.replace(/^\uFEFF/,'').split(/\r?\n/).filter(Boolean),head=csvLine(lines.shift()).map(x=>x.trim().toLowerCase()),count=0;for(let line of lines){let v=csvLine(line),o={};head.forEach((h,i)=>o[h]=v[i]||'');let sid=o.emp_no||o['رقم الموظف']||o['الرقم الوظيفي'],name=o.name||o['اسم الموظف']||o['الاسم'];if(!sid||!name)continue;let s={id:crypto.randomUUID(),emp_no:sid,name,job:o.job||o['الوظيفة']||'',dept:o.dept||o['الجهة']||o['المديرية']||'',photo:''};let ix=students.findIndex(x=>x.emp_no===sid);if(ix>=0){s.id=students[ix].id;students[ix]=s}else students.push(s);count++}persist();toast(`تم استيراد ${count} سجل`) };r.readAsText(file,'utf-8');e.target.value=''};
+$('xlsxFile').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;const st=$('importStatus');
+  try{
+    st.textContent='جارٍ قراءة الملف…';
+    const rows=await parseStudentsXlsx(file);let photos=0,failed=0,i=0;
+    for(const r of rows){
+      i++;let photo='';
+      if(r.image){try{photo=await prepPhoto(r.image)}catch{failed++}}
+      const ix=students.findIndex(x=>x.emp_no===r.emp_no),old=ix>=0?students[ix]:null;
+      const s={id:old?old.id:crypto.randomUUID(),emp_no:r.emp_no,name:r.name,job:r.job||(old&&old.job)||'',dept:r.dept||(old&&old.dept)||'',
+        photo:photo||(old&&old.photo)||'',photoZoom:photo?1:(old&&old.photoZoom)||1,photoX:photo?.5:(old&&old.photoX)??.5,photoY:photo?.3:(old&&old.photoY)??.3};
+      if(photo)photos++;if(ix>=0)students[ix]=s;else students.push(s);
+      if(i%4===0){st.textContent=`جارٍ المعالجة ${i} / ${rows.length}…`;await new Promise(r=>setTimeout(r))}
+    }
+    persist();
+    st.textContent=`تم استيراد ${rows.length} موظف، منهم ${photos} بصورة${failed?` (تعذرت قراءة ${failed} صورة)`:''}.`+(rows.length&&!photos?' لم أجد صوراً في الملف.':'');
+    toast(`تم استيراد ${rows.length} موظف`);
+  }catch(err){st.textContent='تعذر الاستيراد: '+((err&&err.message)||'ملف غير صالح')}
+};
+function csvLine(line){let out=[],cur='',q=false;for(let i=0;i<line.length;i++){let c=line[i];if(c==='"'&&line[i+1]==='"'&&q){cur+='"';i++}else if(c==='"')q=!q;else if(c===','&&!q){out.push(cur);cur=''}else cur+=c}out.push(cur);return out}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('installBtn').hidden=false});$('installBtn').onclick=async()=>{if(!deferredPrompt)return;deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$('installBtn').hidden=true};
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));renderList();stats();drawCards();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(drawCards);

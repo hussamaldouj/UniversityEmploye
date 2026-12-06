@@ -1,0 +1,1 @@
+{"name":"نظام بطاقات الموظفين","short_name":"بطاقات الموظفين","description":"إدارة وإصدار بطاقات الموظفين","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#f3f6f4","theme_color":"#123923","icons":[{"src":"assets/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
