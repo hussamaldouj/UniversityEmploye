@@ -58,6 +58,20 @@ $('camShot').onclick=async()=>{
 ['pZoom','pX','pY'].forEach(id=>$(id).oninput=drawCards);
 $('studentForm').onsubmit=e=>{e.preventDefault();let s=formData();if(!s.emp_no||!s.name)return;let idx=students.findIndex(x=>x.id===s.id||x.emp_no===s.emp_no);if(idx>=0){s.id=students[idx].id;students[idx]=s}else students.push(s);$('recordId').value=s.id;persist();drawCards();toast('تم حفظ بيانات الموظف')};
 function editStudent(id){let s=students.find(x=>x.id===id);if(!s)return;$('recordId').value=s.id;$('eno').value=s.emp_no;$('name').value=s.name;$('job').value=s.job||'';$('dept').value=s.dept||'';setPhoto(s.photo||'');resetAdjust(Math.round((s.photoZoom||1)*100),Math.round((s.photoX??.5)*100),Math.round((s.photoY??.3)*100));$('photo').value='';drawCards();tab('card')}
+function drawQR(ctx,value,x,y,w,h){
+  // لوحة بيضاء مدورة تحوي رمز QR أسود بهامش هادئ؛ القيمة رقم عادي أو رابط (تُرمَّز UTF-8)
+  ctx.save();ctx.fillStyle='#fff';roundRect(ctx,x,y,w,h,14);ctx.fill();ctx.strokeStyle='#d9cfae';ctx.lineWidth=2;ctx.stroke();
+  const text=String(value||'').trim();
+  if(text&&typeof qrcode!=='undefined'){
+    qrcode.stringToBytes=t=>Array.from(new TextEncoder().encode(t));
+    const qr=qrcode(0,'M');qr.addData(text,'Byte');qr.make();
+    const n=qr.getModuleCount(),box=Math.min(w,h)-20,cell=Math.max(1,Math.floor(box/n)),size=cell*n;
+    const ox=Math.round(x+(w-size)/2),oy=Math.round(y+(h-size)/2);
+    ctx.fillStyle='#000';
+    for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(qr.isDark(r,c))ctx.fillRect(ox+c*cell,oy+r*cell,cell,cell);
+  }
+  ctx.restore();
+}
 function drawCover(ctx,img,x,y,w,h,r=0,zoom=1,px=.5,py=.3){
   if(!img||!img.naturalWidth)return;
   const iw=img.naturalWidth,ih=img.naturalHeight;
@@ -79,10 +93,8 @@ function renderCard(s,photoImg,fc,bc){
   // صورة الموظف تملأ داخل الإطار (42..277 × 157..469) ثم الختم فوقها كما في التصميم
   if(photoImg&&photoImg.complete&&photoImg.naturalWidth)drawCover(f,photoImg,42,157,235,312,18,s.photoZoom,s.photoX,s.photoY);
   if(stampImg.complete&&stampImg.naturalWidth)f.drawImage(stampImg,87,375);
-  // الوجه الخلفي: رقم الموظف أسفل اليسار
-  b.fillStyle=G;b.textAlign='left';b.textBaseline='alphabetic';b.direction='ltr';
-  let size=52;b.font=`bold ${size}px Arial`;while(b.measureText(s.emp_no||'').width>620&&size>20){size--;b.font=`bold ${size}px Arial`}
-  b.fillText(s.emp_no||'',57,603);
+  // الوجه الخلفي: رمز QR لرقم الموظف (أو الرابط) أسفل اليسار بدل الرقم المطبوع
+  drawQR(b,s.emp_no,44,448,170,170);
 }
 function fitText(ctx,text,x,y,max){if(!text)return;let size=31;ctx.font=`bold ${size}px Arabic`;while(ctx.measureText(text).width>max&&size>16){size--;ctx.font=`bold ${size}px Arabic`}ctx.fillText(text,x,y)}
 function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
@@ -122,7 +134,7 @@ async function currentCardReady(){
 async function exportCurrentPdf(share){
   const s=await currentCardReady();if(!s)return;
   const blob=buildPdfBlob(facePages($('frontCanvas'),$('backCanvas')),CARD_MM.w,CARD_MM.h);
-  await deliverPdf(blob,`ID_${s.emp_no}.pdf`,share);toast('تم تجهيز ملف PDF');
+  await deliverPdf(blob,`ID_${(s.emp_no.replace(/[^\w\u0600-\u06FF-]+/g,'_').replace(/^_+|_+$/g,'')||'card').slice(0,40)}.pdf`,share);toast('تم تجهيز ملف PDF');
 }
 $('pdfBtn').onclick=()=>exportCurrentPdf(false);
 $('pdfShareBtn').onclick=()=>exportCurrentPdf(true);

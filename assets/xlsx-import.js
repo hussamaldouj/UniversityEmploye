@@ -68,7 +68,7 @@ async function parseStudentsXlsx(file){
   const norm=h=>String(h||'').toLowerCase().replace(/[\u064B-\u0652\s_\-ـ:*()]/g,'');
   const classify=h=>{h=norm(h);if(!h)return '';
     if(/photo|image|picture|صور/.test(h))return 'photo';
-    if(/رقم|employeeno|employeenumber|employeeid|empno|empid|^id$|number|كود/.test(h))return 'emp_no';
+    if(/رقم|رابط|link|url|employeeno|employeenumber|employeeid|empno|empid|^id$|number|كود/.test(h))return 'emp_no';
     if(/اسم|name/.test(h))return 'name';
     if(/وظيف|مسمى|job|title|position/.test(h))return 'job';
     if(/جهة|جهه|مديري|قسم|إدار|ادار|dept|department|unit/.test(h))return 'dept';return ''};
